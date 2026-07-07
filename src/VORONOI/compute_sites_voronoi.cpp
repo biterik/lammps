@@ -35,12 +35,12 @@
 
 using namespace LAMMPS_NS;
 
-static constexpr int SITESDELTA = 4096;         // grow chunk for the local site table
-static constexpr double BOUND_EPS = 0.01;       // container bound fudge (as compute voronoi/atom)
-static constexpr double BIGWINDOW = 1.0e30;     // "no upper bound" sentinel
-static constexpr int MAXBINS1D = 64;            // cap on clustering/criteria bin grid per dim
-static constexpr double MERGE_MARGIN = 4.0;     // collection halo, in units of rmerge
-static constexpr double OWN_NUDGE = 1.0e-9;     // relative ownership tie-break offset
+static constexpr int SITESDELTA = 4096;        // grow chunk for the local site table
+static constexpr double BOUND_EPS = 0.01;      // container bound fudge (as compute voronoi/atom)
+static constexpr double BIGWINDOW = 1.0e30;    // "no upper bound" sentinel
+static constexpr int MAXBINS1D = 64;           // cap on clustering/criteria bin grid per dim
+static constexpr double MERGE_MARGIN = 4.0;    // collection halo, in units of rmerge
+static constexpr double OWN_NUDGE = 1.0e-9;    // relative ownership tie-break offset
 
 namespace {
 
@@ -127,8 +127,8 @@ void uf_union(std::vector<int> &parent, int i, int j)
 /* ---------------------------------------------------------------------- */
 
 ComputeSitesVoronoi::ComputeSitesVoronoi(LAMMPS *lmp, int narg, char **arg) :
-    Compute(lmp, narg, arg), idregion(nullptr), region(nullptr), rminstr(nullptr),
-    rmaxstr(nullptr), vminstr(nullptr), vmaxstr(nullptr), sites(nullptr)
+    Compute(lmp, narg, arg), idregion(nullptr), region(nullptr), rminstr(nullptr), rmaxstr(nullptr),
+    vminstr(nullptr), vmaxstr(nullptr), sites(nullptr)
 {
   rmerge = -1.0;
   rmin = 0.0;
@@ -213,8 +213,7 @@ ComputeSitesVoronoi::ComputeSitesVoronoi(LAMMPS *lmp, int narg, char **arg) :
       coord_flag = 1;
       iarg += 3;
     } else if (strcmp(arg[iarg], "hostgroup") == 0) {
-      if (iarg + 2 > narg)
-        utils::missing_cmd_args(FLERR, "compute sites/voronoi hostgroup", error);
+      if (iarg + 2 > narg) utils::missing_cmd_args(FLERR, "compute sites/voronoi hostgroup", error);
       int igroup = group->find(arg[iarg + 1]);
       if (igroup < 0)
         error->all(FLERR, "Compute sites/voronoi hostgroup {} does not exist", arg[iarg + 1]);
@@ -228,8 +227,7 @@ ComputeSitesVoronoi::ComputeSitesVoronoi(LAMMPS *lmp, int narg, char **arg) :
       occcut_flag = 1;
       iarg += 2;
     } else if (strcmp(arg[iarg], "exclgroup") == 0) {
-      if (iarg + 2 > narg)
-        utils::missing_cmd_args(FLERR, "compute sites/voronoi exclgroup", error);
+      if (iarg + 2 > narg) utils::missing_cmd_args(FLERR, "compute sites/voronoi exclgroup", error);
       int igroup = group->find(arg[iarg + 1]);
       if (igroup < 0)
         error->all(FLERR, "Compute sites/voronoi exclgroup {} does not exist", arg[iarg + 1]);
@@ -270,13 +268,11 @@ ComputeSitesVoronoi::~ComputeSitesVoronoi()
 
 void ComputeSitesVoronoi::init()
 {
-  if (domain->dimension == 2)
-    error->all(FLERR, "Compute sites/voronoi requires a 3d simulation");
+  if (domain->dimension == 2) error->all(FLERR, "Compute sites/voronoi requires a 3d simulation");
 
   if (idregion) {
     region = domain->get_region_by_id(idregion);
-    if (!region)
-      error->all(FLERR, "Region {} for compute sites/voronoi does not exist", idregion);
+    if (!region) error->all(FLERR, "Region {} for compute sites/voronoi does not exist", idregion);
   }
 
   if (rminstr) {

@@ -32,13 +32,13 @@
 #include "atom_vec.h"
 #include "bond.h"
 #include "comm.h"
-#include "dihedral.h"
-#include "improper.h"
 #include "compute.h"
+#include "dihedral.h"
 #include "domain.h"
 #include "error.h"
 #include "force.h"
 #include "group.h"
+#include "improper.h"
 #include "input.h"
 #include "kspace.h"
 #include "memory.h"
@@ -63,7 +63,7 @@ static constexpr int CATDELTA = 4096;              // catalogue grow chunk
 // numerically equal to upstream force.h ENERGY_ONLY (absent in this fork's
 // enum); harmless extra eflag bit where unknown, energy-only hint upstream
 static constexpr int ENERGY_ONLY_HINT = 0x04;
-static constexpr int OFFBAND_WARN_BLOCKS = 10;     // acceptance-ratio warning patience
+static constexpr int OFFBAND_WARN_BLOCKS = 10;    // acceptance-ratio warning patience
 
 /* ---------------------------------------------------------------------- */
 
@@ -71,8 +71,7 @@ FixMCSites::FixMCSites(LAMMPS *lmp, int narg, char **arg) :
     Fix(lmp, narg, arg), temp_var_name(nullptr), mu_var_name(nullptr), idsites_compute(nullptr),
     sites_compute(nullptr), sites_file(nullptr), file_xyz(nullptr), idregion(nullptr),
     region(nullptr), random_equal(nullptr), random_unequal(nullptr), c_pe(nullptr),
-    grace_energy_only(nullptr), sublo(nullptr), subhi(nullptr), exchbuf(nullptr),
-    catalog(nullptr)
+    grace_energy_only(nullptr), sublo(nullptr), subhi(nullptr), exchbuf(nullptr), catalog(nullptr)
 {
   if (narg < 8) utils::missing_cmd_args(FLERR, "fix mc/sites", error);
 
@@ -251,8 +250,9 @@ void FixMCSites::init()
   if (charge_flag && !atom->q_flag)
     error->all(FLERR, "Fix mc/sites charge keyword requires an atom style with charge");
   if (neighbor->build_once)
-    error->all(FLERR, "Cannot use fix mc/sites with neigh_modify once yes: "
-                      "reneighboring is required after every MC block");
+    error->all(FLERR,
+               "Cannot use fix mc/sites with neigh_modify once yes: "
+               "reneighboring is required after every MC block");
 
   // the fix resolves owners of catalogue entries through the global atom map;
   // create one if absent (same pattern as the GRACE pair styles)
@@ -333,8 +333,8 @@ void FixMCSites::read_sites_file()
 
   if (comm->me == 0) {
     FILE *fp = fopen(sites_file, "r");
-    if (!fp) error->one(FLERR, "Cannot open fix mc/sites file {}: {}", sites_file,
-                        utils::getsyserror());
+    if (!fp)
+      error->one(FLERR, "Cannot open fix mc/sites file {}: {}", sites_file, utils::getsyserror());
     int maxsites = CATDELTA;
     memory->create(buf, 3 * maxsites, "mc/sites:filebuf");
     char line[1024];
@@ -346,8 +346,7 @@ void FixMCSites::read_sites_file()
       if (*ptr == '#' || *ptr == '\n' || *ptr == '\r' || *ptr == '\0') continue;
       double xx, yy, zz;
       if (sscanf(ptr, "%lg %lg %lg", &xx, &yy, &zz) != 3)
-        error->one(FLERR, "Fix mc/sites file {} line {} is not an x y z triple", sites_file,
-                   nline);
+        error->one(FLERR, "Fix mc/sites file {} line {} is not an x y z triple", sites_file, nline);
       if (nsites == maxsites) {
         maxsites += CATDELTA;
         memory->grow(buf, 3 * maxsites, "mc/sites:filebuf");
@@ -381,8 +380,8 @@ void FixMCSites::catalog_append(const double *xyz, double clearance, tagint tag)
 {
   if (ncatalog == maxcatalog) {
     maxcatalog += CATDELTA;
-    catalog = (SiteEntry *) memory->srealloc(catalog, maxcatalog * sizeof(SiteEntry),
-                                             "mc/sites:catalog");
+    catalog =
+        (SiteEntry *) memory->srealloc(catalog, maxcatalog * sizeof(SiteEntry), "mc/sites:catalog");
   }
   catalog[ncatalog].x[0] = xyz[0];
   catalog[ncatalog].x[1] = xyz[1];
@@ -439,8 +438,7 @@ void FixMCSites::build_catalog()
   }
   double *occall;
   memory->create(occall, MAX(ototal, 1), "mc/sites:occall");
-  MPI_Allgatherv(occbuf, osendcount, MPI_DOUBLE, occall, orecvcounts, odispls, MPI_DOUBLE,
-                 world);
+  MPI_Allgatherv(occbuf, osendcount, MPI_DOUBLE, occall, orecvcounts, odispls, MPI_DOUBLE, world);
   int nocc = ototal / 4;
   memory->destroy(occbuf);
   memory->destroy(orecvcounts);
@@ -477,8 +475,7 @@ void FixMCSites::build_catalog()
       sendbuf[4 * i + 2] = larray[i][2];
       sendbuf[4 * i + 3] = larray[i][3];    // clearance
     }
-    MPI_Allgatherv(sendbuf, sendcount, MPI_DOUBLE, recvbuf, recvcounts, displs, MPI_DOUBLE,
-                   world);
+    MPI_Allgatherv(sendbuf, sendcount, MPI_DOUBLE, recvbuf, recvcounts, displs, MPI_DOUBLE, world);
     int nsites = ntotal / 4;
     for (int i = 0; i < nsites; i++) {
       double *xyz = &recvbuf[4 * i];
@@ -803,8 +800,9 @@ void FixMCSites::run_source_mode()
     if (nempty == 0) {
       nsource_skip += rate - ninserted;
       if (comm->me == 0)
-        error->warning(FLERR, "Fix mc/sites {}: site catalogue exhausted in source mode ({} "
-                              "insertions skipped)",
+        error->warning(FLERR,
+                       "Fix mc/sites {}: site catalogue exhausted in source mode ({} "
+                       "insertions skipped)",
                        id, rate - ninserted);
       break;
     }

@@ -749,6 +749,8 @@
 /compute_reaxff_atom.h
 /compute_rigid_local.cpp
 /compute_rigid_local.h
+/compute_sites_voronoi.cpp
+/compute_sites_voronoi.h
 /compute_slcsa_atom.cpp
 /compute_slcsa_atom.h
 /compute_smd_triangle_vertices.cpp
@@ -947,6 +949,8 @@
 /fix_freeze.h
 /fix_gcmc.cpp
 /fix_gcmc.h
+/fix_mc_sites.cpp
+/fix_mc_sites.h
 /fix_gjf.cpp
 /fix_gjf.h
 /fix_gld.cpp

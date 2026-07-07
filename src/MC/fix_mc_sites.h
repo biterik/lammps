@@ -46,29 +46,29 @@ class FixMCSites : public Fix {
     tagint tag;
   };
 
-  int mcs_nevery;          // MD steps between MC blocks
-  int ntrials;             // trial flips per block
-  int mcs_type;            // atom type of the MC species
-  int seed;                // RNG seed
-  double temp;             // MC temperature
-  char *temp_var_name;     // equal-style variable for temp (or null)
+  int mcs_nevery;         // MD steps between MC blocks
+  int ntrials;            // trial flips per block
+  int mcs_type;           // atom type of the MC species
+  int seed;               // RNG seed
+  double temp;            // MC temperature
+  char *temp_var_name;    // equal-style variable for temp (or null)
   int temp_var;
-  int mode;                // MODE_GC or MODE_SOURCE
-  double mu;               // lattice-gas chemical potential (gc mode)
-  char *mu_var_name;       // equal-style variable for mu (or null)
+  int mode;             // MODE_GC or MODE_SOURCE
+  double mu;            // lattice-gas chemical potential (gc mode)
+  char *mu_var_name;    // equal-style variable for mu (or null)
   int mu_var;
-  int rate;                // insertions per invocation (source mode)
-  double tfac_insert;      // inserted-atom velocity temperature scale
-  double charge_val;       // charge assigned to inserted atoms
+  int rate;              // insertions per invocation (source mode)
+  double tfac_insert;    // inserted-atom velocity temperature scale
+  double charge_val;     // charge assigned to inserted atoms
   int charge_flag;
-  bigint maxspecies;       // cap on N_species (insertions skipped above)
-  double overlap_cutoff;   // pre-reject insertions at clearance below this
+  bigint maxspecies;        // cap on N_species (insertions skipped above)
+  double overlap_cutoff;    // pre-reject insertions at clearance below this
 
   char *idsites_compute;    // sites compute ID (dynamic catalogue) or null
   class Compute *sites_compute;
-  char *sites_file;         // static site-list file (validation mode) or null
-  int nfile_sites;          // rows in the file list
-  double **file_xyz;        // file site positions (wrapped into the box)
+  char *sites_file;     // static site-list file (validation mode) or null
+  int nfile_sites;      // rows in the file list
+  double **file_xyz;    // file site positions (wrapped into the box)
 
   char *idregion;
   class Region *region;
@@ -76,7 +76,7 @@ class FixMCSites : public Fix {
   class RanPark *random_equal;      // identical stream on all ranks
   class RanPark *random_unequal;    // owner-only draws (velocities)
   class Compute *c_pe;
-  int *grace_energy_only;           // GRACE extract hook (or null)
+  int *grace_energy_only;    // GRACE extract hook (or null)
 
   double beta, sigma, gas_mass;
   double energy_stored;
@@ -84,7 +84,7 @@ class FixMCSites : public Fix {
   double *sublo, *subhi;
   int groupbitall;
 
-  double *exchbuf;      // pack_exchange buffer for deletion-trial restore
+  double *exchbuf;    // pack_exchange buffer for deletion-trial restore
   int exchbufsize;
 
   SiteEntry *catalog;    // frozen per-block catalogue, replicated on all ranks

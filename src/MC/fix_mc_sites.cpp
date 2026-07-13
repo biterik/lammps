@@ -191,8 +191,13 @@ FixMCSites::FixMCSites(LAMMPS *lmp, int narg, char **arg) :
   extvector = 0;
   restart_global = 1;
 
+  // random_equal drives the proposal draw (which catalogue entry) and the
+  // acceptance test; it must be identical on every rank so all ranks agree on
+  // each move.  random_unequal draws only the inserted-atom velocities on the
+  // owning rank, so it is offset by rank: otherwise different ranks would draw
+  // identical Maxwell-Boltzmann velocities for their first insertions.
   random_equal = new RanPark(lmp, seed);
-  random_unequal = new RanPark(lmp, seed);
+  random_unequal = new RanPark(lmp, seed + comm->me);
 
   force_reneighbor = 1;
   next_reneighbor = update->ntimestep + 1;

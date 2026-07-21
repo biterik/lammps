@@ -33,7 +33,7 @@ class ComputeSitesVoronoi : public Compute {
   double compute_scalar() override;
   double memory_usage() override;
 
- private:
+ protected:
   double rmerge;        // vertex merge (clustering) distance
   double rmin, rmax;    // clearance window (empty-sphere radius)
   double vmin, vmax;    // probe Voronoi volume window

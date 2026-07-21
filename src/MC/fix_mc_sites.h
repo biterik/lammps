@@ -38,7 +38,7 @@ class FixMCSites : public Fix {
 
   int species_type() const { return mcs_type; }
 
- private:
+ protected:
   // one frozen-catalogue entry: empty site (tag 0) or species atom (tag > 0)
   struct SiteEntry {
     double x[3];
@@ -95,15 +95,22 @@ class FixMCSites : public Fix {
   double nspecies_out, ncatalog_out;
   int nblocks_offband;    // consecutive blocks with acceptance out of [0.01,0.99]
 
-  void build_catalog();
+  virtual void build_catalog();
   void catalog_append(const double *xyz, double clearance, tagint tag);
   void read_sites_file();
-  void attempt_insertion(int);
-  void attempt_deletion(int);
-  void run_source_mode();
-  double energy_full();
+  virtual void attempt_insertion(int);
+  virtual void attempt_deletion(int);
+  virtual void run_source_mode();
+  virtual double energy_full();
   int site_owner_flag(double *);
   tagint global_new_tag(int);
+
+  // device<->host coherence hooks for the Kokkos subclass: no-ops here.
+  // sync_atoms_host() runs before any host read or in-place host edit of
+  // atom arrays; mark_atoms_modified() runs after host code has changed
+  // atoms (insert / delete / velocities / forces / nlocal / tags)
+  virtual void sync_atoms_host() {}
+  virtual void mark_atoms_modified() {}
 };
 
 }    // namespace LAMMPS_NS

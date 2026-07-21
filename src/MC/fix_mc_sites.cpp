@@ -564,6 +564,8 @@ void FixMCSites::pre_exchange()
   if (modify->n_pre_neighbor) modify->pre_neighbor();
   neighbor->build(1);
 
+  sync_atoms_host();
+
   build_catalog();
 
   if (ncatalog == 0) {
@@ -685,6 +687,7 @@ void FixMCSites::attempt_insertion(int idx)
   double coord[3] = {catalog[idx].x[0], catalog[idx].x[1], catalog[idx].x[2]};
   int proc_flag = site_owner_flag(coord);
 
+  sync_atoms_host();
   if (proc_flag) {
     atom->avec->create_atom(mcs_type, coord);
     int m = atom->nlocal - 1;
@@ -698,6 +701,7 @@ void FixMCSites::attempt_insertion(int idx)
 
   atom->natoms++;
   atom->tag_extend();
+  mark_atoms_modified();
   atom->map_init();
   atom->nghost = 0;
   if (triclinic) domain->x2lamda(atom->nlocal);
@@ -718,6 +722,7 @@ void FixMCSites::attempt_insertion(int idx)
   } else {
     atom->natoms--;
     if (proc_flag) atom->nlocal--;
+    mark_atoms_modified();
     if (force->kspace) force->kspace->qsum_qsq();
     if (force->pair->tail_flag) force->pair->reinit();
     energy_stored = energy_before;
@@ -743,6 +748,7 @@ void FixMCSites::attempt_deletion(int idx)
   int m = atom->map(dtag);
   int proc_flag = (m >= 0 && m < atom->nlocal);
 
+  sync_atoms_host();
   if (proc_flag) {
     // buffer sized like Comm::init_exchange: avec extra + fix extras + slack
     // (the base per-atom pack of ~11 doubles is well inside the slack)
@@ -758,6 +764,7 @@ void FixMCSites::attempt_deletion(int idx)
     atom->nlocal--;
   }
   atom->natoms--;
+  mark_atoms_modified();
   atom->map_init();
   atom->nghost = 0;
   if (triclinic) domain->x2lamda(atom->nlocal);
@@ -777,6 +784,7 @@ void FixMCSites::attempt_deletion(int idx)
   } else {
     if (proc_flag) atom->avec->unpack_exchange(exchbuf);    // increments nlocal
     atom->natoms++;
+    mark_atoms_modified();
     atom->map_init();
     atom->nghost = 0;
     if (triclinic) domain->x2lamda(atom->nlocal);
@@ -839,6 +847,7 @@ void FixMCSites::run_source_mode()
     double coord[3] = {catalog[idx].x[0], catalog[idx].x[1], catalog[idx].x[2]};
     int proc_flag = site_owner_flag(coord);
 
+    sync_atoms_host();
     if (proc_flag) {
       atom->avec->create_atom(mcs_type, coord);
       int m = atom->nlocal - 1;
@@ -852,6 +861,7 @@ void FixMCSites::run_source_mode()
 
     atom->natoms++;
     atom->tag_extend();
+    mark_atoms_modified();
     atom->map_init();
     atom->nghost = 0;
     if (triclinic) domain->x2lamda(atom->nlocal);
@@ -893,8 +903,10 @@ double FixMCSites::energy_full()
 
   // zero forces: they accumulate across repeated evaluations in one step
 
+  sync_atoms_host();
   size_t nbytes = sizeof(double) * (atom->nlocal + atom->nghost);
   if (nbytes) memset(&atom->f[0][0], 0, 3 * nbytes);
+  mark_atoms_modified();
 
   if (modify->n_pre_force) modify->pre_force(vflag);
   if (force->pair) force->pair->compute(eflag, vflag);
@@ -908,7 +920,13 @@ double FixMCSites::energy_full()
   if (modify->n_post_force_any) modify->post_force(vflag);
 
   update->eflag_global = update->ntimestep;
-  return c_pe->compute_scalar();
+  double energy = c_pe->compute_scalar();
+
+  // leave the host copy of the atom data current for the caller's next
+  // host-side trial mechanics
+
+  sync_atoms_host();
+  return energy;
 }
 
 /* ---------------------------------------------------------------------- */

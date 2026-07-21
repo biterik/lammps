@@ -99,6 +99,8 @@ action compute_composition_atom_kokkos.cpp compute_composition_atom.cpp
 action compute_composition_atom_kokkos.h compute_composition_atom.h
 action compute_orientorder_atom_kokkos.cpp
 action compute_orientorder_atom_kokkos.h
+action compute_sites_voronoi_kokkos.cpp compute_sites_voronoi.cpp
+action compute_sites_voronoi_kokkos.h compute_sites_voronoi.h
 action compute_sna_grid_kokkos.cpp compute_sna_grid.cpp
 action compute_sna_grid_kokkos.h compute_sna_grid.h
 action compute_sna_grid_kokkos_impl.h compute_sna_grid.cpp
@@ -166,6 +168,8 @@ action fix_gravity_kokkos.cpp
 action fix_gravity_kokkos.h
 action fix_langevin_kokkos.cpp
 action fix_langevin_kokkos.h
+action fix_mc_sites_kokkos.cpp fix_mc_sites.cpp
+action fix_mc_sites_kokkos.h fix_mc_sites.h
 action fix_minimize_kokkos.cpp
 action fix_minimize_kokkos.h
 action fix_momentum_kokkos.cpp

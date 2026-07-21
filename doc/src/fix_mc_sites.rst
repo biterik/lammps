@@ -1,7 +1,10 @@
 .. index:: fix mc/sites
+.. index:: fix mc/sites/kk
 
 fix mc/sites command
 ====================
+
+Accelerator Variants: *mc/sites/kk*
 
 Syntax
 """"""
@@ -142,6 +145,10 @@ type are rejected.
    the per-trial cost.  For all other pair styles the full-energy
    evaluation computes (and discards) forces, exactly like
    :doc:`fix gcmc <fix_gcmc>`.
+
+----------
+
+.. include:: accel_styles.rst
 
 Restart, fix_modify, output, run start/stop, minimize info
 """"""""""""""""""""""""""""""""""""""""""""""""""""""""""

@@ -63,6 +63,7 @@ class FixMCSites : public Fix {
   int charge_flag;
   bigint maxspecies;        // cap on N_species (insertions skipped above)
   double overlap_cutoff;    // pre-reject insertions at clearance below this
+  int check_flag;           // per-block state-consistency verification
 
   char *idsites_compute;    // sites compute ID (dynamic catalogue) or null
   class Compute *sites_compute;
@@ -102,6 +103,7 @@ class FixMCSites : public Fix {
   virtual void attempt_deletion(int);
   virtual void run_source_mode();
   virtual double energy_full();
+  void run_consistency_checks(bigint);
   int site_owner_flag(double *);
   tagint global_new_tag(int);
 

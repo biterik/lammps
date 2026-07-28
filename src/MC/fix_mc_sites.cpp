@@ -64,6 +64,10 @@ static constexpr int CATDELTA = 4096;              // catalogue grow chunk
 // enum); harmless extra eflag bit where unknown, energy-only hint upstream
 static constexpr int ENERGY_ONLY_HINT = 0x04;
 static constexpr int OFFBAND_WARN_BLOCKS = 10;    // acceptance-ratio warning patience
+// check keyword: energy bookkeeping tolerance -- fp summation-order noise of a
+// full-energy evaluation, far below any physically meaningful energy error
+static constexpr double CHECK_ETOL_ABS = 1.0e-6;
+static constexpr double CHECK_ETOL_REL = 1.0e-9;
 
 /* ---------------------------------------------------------------------- */
 
@@ -104,6 +108,7 @@ FixMCSites::FixMCSites(LAMMPS *lmp, int narg, char **arg) :
   charge_flag = 0;
   maxspecies = -1;
   overlap_cutoff = 0.0;
+  check_flag = 0;
   nfile_sites = 0;
 
   int mode_set = 0, sites_set = 0;
@@ -173,6 +178,10 @@ FixMCSites::FixMCSites(LAMMPS *lmp, int narg, char **arg) :
       overlap_cutoff = utils::numeric(FLERR, arg[iarg + 1], false, lmp);
       if (overlap_cutoff < 0.0)
         error->all(FLERR, "Fix mc/sites overlap_cutoff must be >= 0.0, got {}", overlap_cutoff);
+      iarg += 2;
+    } else if (strcmp(arg[iarg], "check") == 0) {
+      if (iarg + 2 > narg) utils::missing_cmd_args(FLERR, "fix mc/sites check", error);
+      check_flag = utils::logical(FLERR, arg[iarg + 1], false, lmp);
       iarg += 2;
     } else
       error->all(FLERR, "Unknown fix mc/sites keyword: {}", arg[iarg]);
@@ -324,6 +333,15 @@ void FixMCSites::init()
   }
 
   if (sites_file && !file_xyz) read_sites_file();
+
+  // re-arm a schedule made stale or unreachable by reset_timestep: the first
+  // block is armed at fix creation (current step + 1), and reset_timestep does
+  // not remap fix reneighbor schedules -- without this, a reset_timestep
+  // issued after the fix definition can silently disarm the fix for a whole
+  // run (scheduled step in the past, or beyond the steps the run executes)
+
+  if (next_reneighbor <= update->ntimestep || next_reneighbor > update->ntimestep + mcs_nevery)
+    next_reneighbor = update->ntimestep + 1;
 }
 
 /* ----------------------------------------------------------------------
@@ -615,6 +633,8 @@ void FixMCSites::pre_exchange()
   nspecies_out = (double) nocc;
   ncatalog_out = (double) ncatalog;
 
+  if (check_flag) run_consistency_checks(nocc);
+
   double block_attempts = nattempts - attempts_before;
   if (mode == MODE_GC && block_attempts > 0.0) {
     double ratio = (ninsert_acc + ndelete_acc - accepted_before) / block_attempts;
@@ -630,6 +650,67 @@ void FixMCSites::pre_exchange()
   }
 
   next_reneighbor = update->ntimestep + mcs_nevery;
+}
+
+/* ----------------------------------------------------------------------
+   check keyword: per-block state-consistency verification (debug aid for
+   parallel investigations; one extra full-energy evaluation per block).
+   errors out at the FIRST inconsistent block, so a parallel bookkeeping
+   bug is pinpointed to the block where it happens instead of surfacing
+   later as silently wrong statistics
+------------------------------------------------------------------------- */
+
+void FixMCSites::run_consistency_checks(bigint nocc)
+{
+  sync_atoms_host();    // checks read x/mask/type on the host (kk subclass)
+
+  // 1. global atom count: natoms must equal the sum of nlocal over ranks
+  //    (catches trial-atom cleanup removing the wrong number of atoms)
+
+  bigint nlocal_bigint = atom->nlocal;
+  bigint natoms_actual;
+  MPI_Allreduce(&nlocal_bigint, &natoms_actual, 1, MPI_LMP_BIGINT, MPI_SUM, world);
+  if (natoms_actual != atom->natoms)
+    error->all(FLERR,
+               "Fix mc/sites {} consistency check failed on step {}: sum of nlocal {} "
+               "!= natoms {}",
+               id, update->ntimestep, natoms_actual, atom->natoms);
+
+  // 2. species accounting: atoms of the species type (in group/region) must
+  //    match the catalogue occupancy (catches a rejected trial atom leaking
+  //    into the system or a host atom deleted in its place)
+
+  double **x = atom->x;
+  int *mask = atom->mask;
+  int *type = atom->type;
+  bigint nsp_local = 0;
+  for (int i = 0; i < atom->nlocal; i++) {
+    if (!(mask[i] & groupbit)) continue;
+    if (type[i] != mcs_type) continue;
+    if (region && !region->match(x[i][0], x[i][1], x[i][2])) continue;
+    nsp_local++;
+  }
+  bigint nsp;
+  MPI_Allreduce(&nsp_local, &nsp, 1, MPI_LMP_BIGINT, MPI_SUM, world);
+  if (nsp != nocc)
+    error->all(FLERR,
+               "Fix mc/sites {} consistency check failed on step {}: {} species atoms "
+               "vs {} occupied catalogue entries",
+               id, update->ntimestep, nsp, nocc);
+
+  // 3. energy bookkeeping (gc mode): energy_stored must equal a fresh full
+  //    evaluation (catches an imperfect reject-restore desynchronizing the
+  //    Metropolis reference energy)
+
+  if (mode == MODE_GC) {
+    double e_verify = energy_full();
+    double etol = MAX(CHECK_ETOL_ABS, CHECK_ETOL_REL * fabs(e_verify));
+    if (fabs(e_verify - energy_stored) > etol)
+      error->all(FLERR,
+                 "Fix mc/sites {} consistency check failed on step {}: stored energy "
+                 "{:.10} vs recomputed {:.10} (tol {:.3})",
+                 id, update->ntimestep, energy_stored, e_verify, etol);
+  }
 }
 
 /* ----------------------------------------------------------------------

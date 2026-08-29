@@ -104,6 +104,11 @@ class FixMCSites : public Fix {
   virtual void run_source_mode();
   virtual double energy_full();
   void run_consistency_checks(bigint);
+  void assert_site_owner_count(int, int, const char *);
+  void assert_rank_uniform_decision(int, double, double, const char *);
+  int debug_perturb_rank;         // test hook: rank whose energy_full is offset (-1 = off)
+  bigint debug_perturb_ncalls;    // test hook: energy_full call counter
+  void report_count_forensics(bigint);
   int site_owner_flag(double *);
   tagint global_new_tag(int);
 

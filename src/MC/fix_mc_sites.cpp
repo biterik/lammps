@@ -71,6 +71,12 @@ static constexpr int OFFBAND_WARN_BLOCKS = 10;    // acceptance-ratio warning pa
 // full-energy evaluation, far below any physically meaningful energy error
 static constexpr double CHECK_ETOL_ABS = 1.0e-6;
 static constexpr double CHECK_ETOL_REL = 1.0e-9;
+// non-periodic box-face ownership tolerance, relative to the box extent:
+// a catalogue site on a box face can carry fp-scale coordinate noise (wall
+// Voronoi vertices, centroid averaging) plus the sites compute's ownership
+// nudge (1e-9 relative); within this band the site is clamped onto the face
+// and owned, beyond it the site is genuinely outside and gets dropped
+static constexpr double OWNER_FACE_TOL = 1.0e-6;
 
 /* ---------------------------------------------------------------------- */
 
@@ -222,6 +228,7 @@ FixMCSites::FixMCSites(LAMMPS *lmp, int narg, char **arg) :
   nattempts = ninsert_acc = ndelete_acc = nsource_skip = 0.0;
   nspecies_out = ncatalog_out = 0.0;
   nblocks_offband = 0;
+  noowner_warned = 0;
   energy_stored = 0.0;
   beta = sigma = gas_mass = 0.0;
 
@@ -563,6 +570,56 @@ void FixMCSites::build_catalog()
     catalog_append(xyz, 0.0, t);
   }
   memory->destroy(occall);
+
+  // ownership validation of the frozen catalogue: every empty entry must be
+  // claimed by exactly one rank under site_owner_flag, or an insertion trial
+  // there would update natoms with no atom created.  entries no rank owns
+  // (a site file position outside a non-periodic box, or any emission /
+  // ownership mismatch beyond the face tolerance) are dropped HERE,
+  // identically on all ranks, so they never enter the proposal set; the
+  // per-trial owner assertion then guards the invariant.  occupied entries
+  // are real atoms resolved through the atom map -- owned by construction
+
+  if (ncatalog > 0) {
+    int *own, *ownall;
+    memory->create(own, ncatalog, "mc/sites:own");
+    memory->create(ownall, ncatalog, "mc/sites:ownall");
+    for (int i = 0; i < ncatalog; i++) {
+      own[i] = 0;
+      if (catalog[i].tag == 0) {
+        double coord[3] = {catalog[i].x[0], catalog[i].x[1], catalog[i].x[2]};
+        own[i] = site_owner_flag(coord);
+      }
+    }
+    MPI_Allreduce(own, ownall, ncatalog, MPI_INT, MPI_SUM, world);
+    int nkeep = 0, ndropped = 0;
+    for (int i = 0; i < ncatalog; i++) {
+      if (catalog[i].tag == 0) {
+        if (ownall[i] == 0) {
+          ndropped++;
+          continue;
+        }
+        if (ownall[i] > 1)
+          error->all(FLERR,
+                     "Fix mc/sites {} on step {}: catalogue site ({:.17e} {:.17e} {:.17e}) "
+                     "claimed by {} ranks -- subdomain ownership is not a partition",
+                     id, update->ntimestep, catalog[i].x[0], catalog[i].x[1], catalog[i].x[2],
+                     ownall[i]);
+      }
+      catalog[nkeep++] = catalog[i];
+    }
+    ncatalog = nkeep;
+    memory->destroy(own);
+    memory->destroy(ownall);
+    if (ndropped && !noowner_warned && comm->me == 0) {
+      noowner_warned = 1;
+      error->warning(FLERR,
+                     "Fix mc/sites {} on step {}: dropped {} catalogue site(s) no rank owns "
+                     "(outside the non-periodic box beyond the face tolerance); further "
+                     "drops will not be reported",
+                     id, update->ntimestep, ndropped);
+    }
+  }
 }
 
 /* ----------------------------------------------------------------------
@@ -575,12 +632,22 @@ void FixMCSites::pre_exchange()
 
   // per-block parameter refresh (equal-style variables)
 
-  if (temp_var >= 0) {
-    temp = input->variable->compute_equal(temp_var);
-    if (temp <= 0.0)
-      error->all(FLERR, "Fix mc/sites temperature variable gave {}, must be > 0.0", temp);
-  }
+  // every rank evaluates the equal-style variables, but the Metropolis test
+  // compares a synchronized RNG stream against exp(-beta*(dU -/+ mu)): if mu
+  // or temp differed across ranks by even one ulp, ranks could take opposite
+  // accept/reject branches and desynchronize natoms itself.  rank 0's values
+  // are therefore made authoritative (uniformity by construction)
+
+  if (temp_var >= 0) temp = input->variable->compute_equal(temp_var);
   if (mu_var >= 0) mu = input->variable->compute_equal(mu_var);
+  if (temp_var >= 0 || mu_var >= 0) {
+    double params[2] = {temp, mu};
+    MPI_Bcast(params, 2, MPI_DOUBLE, 0, world);
+    temp = params[0];
+    mu = params[1];
+  }
+  if (temp <= 0.0)
+    error->all(FLERR, "Fix mc/sites temperature variable gave {}, must be > 0.0", temp);
   beta = 1.0 / (force->boltz * temp);
   sigma = sqrt(force->boltz * temp * tfac_insert / gas_mass / force->mvv2e);
 
@@ -915,11 +982,42 @@ void FixMCSites::report_count_forensics(bigint natoms_actual)
 int FixMCSites::site_owner_flag(double *coord)
 {
   domain->remap(coord);
+
+  // non-periodic dims: remap does not touch them, so a site sitting ON a
+  // box face up to fp rounding (or inside the sites compute's nudge-wide
+  // emission overhang below the low face) would be claimed by NO rank:
+  // natoms would then be updated with no atom created/removed.  Clamp
+  // face-noise onto the face -- one ulp inside at the high face, so the
+  // top rank's half-open [sublo,subhi) test claims it -- and leave sites
+  // beyond OWNER_FACE_TOL unowned (build_catalog drops those).
+
   if (triclinic) {
     double lamda[3];
     domain->x2lamda(coord, lamda);
-    return (lamda[0] >= sublo[0] && lamda[0] < subhi[0] && lamda[1] >= sublo[1] &&
-            lamda[1] < subhi[1] && lamda[2] >= sublo[2] && lamda[2] < subhi[2]);
+    int clamped = 0;
+    for (int d = 0; d < 3; d++) {
+      if (domain->periodicity[d]) continue;
+      if (lamda[d] < 0.0 && lamda[d] >= -OWNER_FACE_TOL) {
+        lamda[d] = 0.0;
+        clamped = 1;
+      } else if (lamda[d] >= 1.0 && lamda[d] <= 1.0 + OWNER_FACE_TOL) {
+        lamda[d] = std::nextafter(1.0, 0.0);
+        clamped = 1;
+      }
+    }
+    int flag = (lamda[0] >= sublo[0] && lamda[0] < subhi[0] && lamda[1] >= sublo[1] &&
+                lamda[1] < subhi[1] && lamda[2] >= sublo[2] && lamda[2] < subhi[2]);
+    if (clamped && flag) domain->lamda2x(lamda, coord);
+    return flag;
+  }
+
+  for (int d = 0; d < 3; d++) {
+    if (domain->periodicity[d]) continue;
+    double tol = OWNER_FACE_TOL * domain->prd[d];
+    if (coord[d] < domain->boxlo[d] && coord[d] >= domain->boxlo[d] - tol)
+      coord[d] = domain->boxlo[d];
+    else if (coord[d] >= domain->boxhi[d] && coord[d] <= domain->boxhi[d] + tol)
+      coord[d] = std::nextafter(domain->boxhi[d], domain->boxlo[d]);
   }
   return (coord[0] >= sublo[0] && coord[0] < subhi[0] && coord[1] >= sublo[1] &&
           coord[1] < subhi[1] && coord[2] >= sublo[2] && coord[2] < subhi[2]);
@@ -1118,6 +1216,12 @@ void FixMCSites::run_source_mode()
       }
     }
 
+    if (idx < 0)
+      error->all(FLERR,
+                 "Fix mc/sites {} internal error on step {}: source-mode empty-entry scan "
+                 "found no entry for draw {} of {}",
+                 id, update->ntimestep, which, nempty);
+
     nattempts += 1.0;
     nempty--;    // this entry is used up either way (distinct entries)
 
@@ -1212,6 +1316,15 @@ double FixMCSites::energy_full()
   if (debug_perturb_rank >= 0 && comm->me == debug_perturb_rank)
     energy += 0.05 * ((++debug_perturb_ncalls) & 1);
 
+  // the Metropolis inputs must be bit-identical on every rank; the MPI
+  // standard requires allreduce to return identical results on all ranks,
+  // but the acceptance branch on this number is the one place where any
+  // deviation (a non-compliant reduction at high rank counts, a perturbed
+  // rank) silently desynchronizes natoms -- so rank 0's energy is made
+  // authoritative outright.  one scalar bcast per evaluation
+
+  MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, world);
+
   // leave the host copy of the atom data current for the caller's next
   // host-side trial mechanics
 
@@ -1278,8 +1391,17 @@ void FixMCSites::restart(char *buf)
 
   seed = (int) list[n++];
   random_equal->reset(seed);
-  seed = (int) list[n++];
-  random_unequal->reset(seed);
+
+  // random_unequal is per-rank by construction (seed + comm->me at fix
+  // creation: it draws the inserted-atom velocities on the owning rank, so
+  // ranks must NOT share a stream).  the restart file carries rank 0's
+  // state; restoring it verbatim on every rank would silently collapse all
+  // ranks onto one stream after a resume.  re-derive a distinct stream per
+  // rank from the saved state, folded into RanPark's valid seed range
+
+  int state_unequal = (int) list[n++];
+  int seed_unequal = (int) ((((bigint) state_unequal - 1 + comm->me) % (bigint) 2147483646) + 1);
+  random_unequal->reset(seed_unequal);
   next_reneighbor = (bigint) ubuf(list[n++]).i;
   nattempts = list[n++];
   ninsert_acc = list[n++];

@@ -95,6 +95,7 @@ class FixMCSites : public Fix {
   double nattempts, ninsert_acc, ndelete_acc, nsource_skip;
   double nspecies_out, ncatalog_out;
   int nblocks_offband;    // consecutive blocks with acceptance out of [0.01,0.99]
+  int noowner_warned;     // one-shot warning flag for dropped no-owner sites
 
   virtual void build_catalog();
   void catalog_append(const double *xyz, double clearance, tagint tag);

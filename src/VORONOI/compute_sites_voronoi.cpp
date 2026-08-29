@@ -548,8 +548,18 @@ void ComputeSitesVoronoi::compute_local()
   // as periodic images) with only last-ulp position differences.  Nudging the
   // test coordinate by a fixed offset far above fp noise and far below any
   // real inter-site distance makes exactly one copy pass its owner's
-  // half-open [sublo,subhi) test.  No wrapping: the partner image of a
-  // dropped high-face copy always exists on the low-face side.
+  // half-open [sublo,subhi) test.  In a periodic dimension no wrapping is
+  // needed: the partner image of a dropped high-face copy always exists on
+  // the low-face side.  In a NON-periodic dimension there is no partner
+  // image, so two corrections apply (fix mc/sites relies on every emitted
+  // site having exactly one owner under its remap + [sublo,subhi) rule):
+  //  - fp-scale over/undershoot of the global box faces (wall vertices,
+  //    centroid rounding) is clamped ONTO the face, so the emitted position
+  //    is never outside the box, where no rank would own it;
+  //  - the rank at the global high face extends its test window past
+  //    subhi by 2*nudge, so the [subhi - nudge, boxhi] face shell -- which
+  //    the plain nudged test would assign to a nonexistent partner image --
+  //    is emitted by exactly that rank.
 
   double nudge[3];
   if (triclinic)
@@ -557,14 +567,44 @@ void ComputeSitesVoronoi::compute_local()
   else
     for (int d = 0; d < 3; d++) nudge[d] = OWN_NUDGE * domain->prd[d];
 
+  double faceshi[3];    // per-dim upper ownership bound (extended at a
+                        // non-periodic global high face)
+  for (int d = 0; d < 3; d++) {
+    faceshi[d] = subhi[d];
+    if (!domain->periodicity[d]) {
+      double hiface = triclinic ? 1.0 : domain->boxhi[d];
+      if (subhi[d] == hiface) faceshi[d] += 2.0 * nudge[d];
+    }
+  }
+
   int nsites = 0;
   for (int c = 0; c < nclust; c++) {
     double p[3] = {cx[c], cy[c], cz[c]};
-    double otest[3] = {p[0], p[1], p[2]};
-    if (triclinic) domain->x2lamda(p, otest);
+    double pl[3] = {p[0], p[1], p[2]};    // ownership basis (lamda if triclinic)
+    if (triclinic) domain->x2lamda(p, pl);
+    int clamped = 0;
+    for (int d = 0; d < 3; d++) {
+      if (domain->periodicity[d]) continue;
+      double lo = triclinic ? 0.0 : domain->boxlo[d];
+      double hi = triclinic ? 1.0 : domain->boxhi[d];
+      if (pl[d] < lo) {
+        pl[d] = lo;
+        clamped = 1;
+      } else if (pl[d] > hi) {
+        pl[d] = hi;
+        clamped = 1;
+      }
+    }
+    if (clamped) {
+      if (triclinic)
+        domain->lamda2x(pl, p);
+      else
+        for (int d = 0; d < 3; d++) p[d] = pl[d];
+    }
+    double otest[3] = {pl[0], pl[1], pl[2]};
     for (int d = 0; d < 3; d++) otest[d] += nudge[d];
-    if (otest[0] < sublo[0] || otest[0] >= subhi[0] || otest[1] < sublo[1] ||
-        otest[1] >= subhi[1] || otest[2] < sublo[2] || otest[2] >= subhi[2])
+    if (otest[0] < sublo[0] || otest[0] >= faceshi[0] || otest[1] < sublo[1] ||
+        otest[1] >= faceshi[1] || otest[2] < sublo[2] || otest[2] >= faceshi[2])
       continue;
 
     if (cr[c] < rmin || cr[c] > rmax) continue;
